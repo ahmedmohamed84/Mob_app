@@ -83,7 +83,7 @@ class _WarehousePageState extends ConsumerState<WarehousePage> {
                   ]),
                 ),
                 Pill(
-                  materialDef.trailingOf(m.data, ''),
+                  materialDef.trailingOf?.call(m.data, '') ?? '',
                   (m.n('minQty') > 0 && m.n('stockQty') <= m.n('minQty')) ? AppColors.danger : AppColors.success,
                 ),
               ]),

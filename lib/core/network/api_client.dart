@@ -242,11 +242,12 @@ class ApiClient {
     }
   }
 
-  /// Resolves a print/preview PDF URL from `/pdf-url/{type}/{id}` and opens it in external browser/viewer.
-  Future<String> fetchPdfUrl(String type, int id) async {
-    final data = await getDataMap('/pdf-url/$type/$id');
+  /// Resolves a signed print/preview PDF or Excel URL from `/pdf-url/{type}/{id?}` and opens it in external browser/viewer.
+  Future<String> fetchPdfUrl(String type, [int? id, Map<String, dynamic>? query]) async {
+    final path = id != null ? '/pdf-url/$type/$id' : '/pdf-url/$type';
+    final data = await getDataMap(path, query: query);
     final url = (data['url'] as String?) ?? '';
-    if (url.isEmpty) throw const ApiException('لم يُرجع السيرفر رابط ملف PDF.');
+    if (url.isEmpty) throw const ApiException('لم يُرجع السيرفر رابط الطباعة أو التصدير.');
     return url;
   }
 

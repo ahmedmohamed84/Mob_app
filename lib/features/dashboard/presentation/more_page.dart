@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/backup/backup_service.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/server_config.dart';
+import '../../../core/data/entity_repo.dart';
 import '../../../core/license/license.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -38,6 +39,7 @@ const _hrAndAiItems = <_Item>[
   _Item('الحضور والانصراف', Icons.fingerprint_rounded, '/attendance', 'hr'),
   _Item('مسير الرواتب المنصرفة', Icons.payments_rounded, '/payroll', 'hr'),
   _Item('سلف العاملين', Icons.request_page_rounded, '/advances', 'hr'),
+  _Item('الجزاءات الإدارية', Icons.gavel_rounded, '/penalties', 'hr'),
   _Item('الإجازات والموافقات', Icons.beach_access_rounded, '/leaves', 'hr'),
   _Item('Mixora للتحليل واتخاذ القرار', Icons.insights_rounded, '/intelligence', 'intelligence'),
   _Item('التوصيات والاعتماد', Icons.lightbulb_rounded, '/recommendations', 'intelligence'),
@@ -160,6 +162,12 @@ class MorePage extends ConsumerWidget {
             color: AppColors.success,
           ),
         tile(
+          Icons.password_rounded,
+          'تغيير كلمة المرور',
+          () => showSheet(context, const _ChangePasswordSheet()),
+          color: AppColors.navy,
+        ),
+        tile(
           Icons.logout_rounded,
           'تسجيل الخروج',
           () => ref.read(authControllerProvider.notifier).signOut(),
@@ -168,4 +176,66 @@ class MorePage extends ConsumerWidget {
       ]),
     );
   }
+}
+
+class _ChangePasswordSheet extends ConsumerStatefulWidget {
+  const _ChangePasswordSheet();
+  @override
+  ConsumerState<_ChangePasswordSheet> createState() => _ChangePasswordSheetState();
+}
+
+class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
+  final _cur = TextEditingController();
+  final _newPass = TextEditingController();
+  final _confirm = TextEditingController();
+
+  @override
+  void dispose() {
+    _cur.dispose();
+    _newPass.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SheetForm(
+        title: 'تغيير كلمة المرور',
+        onSave: () async {
+          if (_newPass.text.length < 6) throw 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف';
+          if (_newPass.text != _confirm.text) throw 'تأكيد كلمة المرور غير متطابق';
+          await ref.read(entityRepoProvider).changePassword(
+                currentPassword: _cur.text,
+                newPassword: _newPass.text,
+              );
+        },
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextFormField(
+              controller: _cur,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'كلمة المرور الحالية'),
+              validator: (v) => (v == null || v.isEmpty) ? 'مطلوب' : null,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextFormField(
+              controller: _newPass,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة'),
+              validator: (v) => (v == null || v.length < 6) ? '6 أحرف على الأقل' : null,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: TextFormField(
+              controller: _confirm,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور الجديدة'),
+              validator: (v) => v != _newPass.text ? 'غير متطابق' : null,
+            ),
+          ),
+        ],
+      );
 }

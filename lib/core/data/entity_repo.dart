@@ -566,6 +566,40 @@ class EntityRepo {
     refreshAll();
   }
 
+  Future<void> createCementAdjustment({
+    required int customerId,
+    required int materialId,
+    required String type, // 'in' | 'out'
+    required double quantity,
+    required DateTime date,
+    String reason = '',
+  }) async {
+    await _api.post('/customer-materials/adjustments', data: {
+      'customer_id': customerId,
+      'material_id': materialId,
+      'type': type,
+      'quantity': quantity,
+      'adjustment_date': dayKey(date),
+      if (reason.isNotEmpty) 'reason': reason,
+    });
+    refreshAll();
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _api.post('/auth/change-password', data: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      'new_password_confirmation': newPassword,
+    });
+  }
+
+  Future<void> logoutAllDevices() async {
+    await _api.post('/auth/logout-all');
+  }
+
   Future<void> createPurchaseInvoice({
     required int supplierId,
     required DateTime date,
@@ -672,8 +706,13 @@ class EntityRepo {
     refreshAll();
   }
 
-  Future<void> openPdf(String type, int id) async {
-    final url = await _api.fetchPdfUrl(type, id);
+  Future<void> openPdf(String type, [int? id, Map<String, dynamic>? query]) async {
+    final url = await _api.fetchPdfUrl(type, id, query);
+    await ApiClient.launchExternalUrl(url);
+  }
+
+  Future<void> openExcel(String type, [int? id, Map<String, dynamic>? query]) async {
+    final url = await _api.fetchPdfUrl(type, id, {'format': 'excel', ...?query});
     await ApiClient.launchExternalUrl(url);
   }
 

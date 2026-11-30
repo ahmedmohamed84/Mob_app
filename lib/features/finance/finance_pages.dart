@@ -65,14 +65,34 @@ class CustomerDetailPage extends ConsumerStatefulWidget {
 
 class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
   int _tab = 0; // 0 = SOA Ledger, 1 = Cement Custody
+  String _cementFilter = 'all'; // 'all' | 'in' | 'out'
+
+  Future<void> _openDoc(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final custId = intOf(widget.id);
     final stmtAsync = ref.watch(customerStatementProvider(custId));
     final currency = ref.watch(currencySymbolProvider);
-    final cementMovs = (ref.watch(docsProvider('customerMaterialMovements')).valueOrNull ?? const <Doc>[])
+    final fallbackMovs = (ref.watch(docsProvider('customerMaterialMovements')).valueOrNull ?? const <Doc>[])
         .where((m) => intOf(m.data['customer_id']) == custId)
+        .map((m) => <String, dynamic>{
+              'id': m.intId,
+              'material_name': m.mapOf('material')?['name']?.toString() ?? 'أسمنت',
+              'type': m.s('type'),
+              'quantity': m.n('quantity'),
+              'balance_after': m.n('balance_after'),
+              'movement_date': m.data['movement_date'] ?? m.data['created_at'],
+              'notes': m.s('notes'),
+            })
         .toList();
 
     return stmtAsync.when(
@@ -97,6 +117,23 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                 .toList()
             : const <Map<String, dynamic>>[];
 
+        final cementMap = stmt['cement_custody'] is Map
+            ? Map<String, dynamic>.from(stmt['cement_custody'] as Map)
+            : null;
+        final allCementMovs = cementMap != null && cementMap['movements'] is List
+            ? (cementMap['movements'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            : fallbackMovs;
+        final cementIn = cementMap != null
+            ? numOf(cementMap['total_in'])
+            : allCementMovs.where((m) => m['type'] == 'in').fold<double>(0, (s, m) => s + numOf(m['quantity']));
+        final cementOut = cementMap != null
+            ? numOf(cementMap['total_out'])
+            : allCementMovs.where((m) => m['type'] == 'out').fold<double>(0, (s, m) => s + numOf(m['quantity']));
+        final cementNet = cementMap != null ? numOf(cementMap['net_balance']) : (cementIn - cementOut);
+        final filteredCement = _cementFilter == 'all'
+            ? allCementMovs
+            : allCementMovs.where((m) => '${m['type'] ?? ''}' == _cementFilter).toList();
+
         return NavyScaffold(
           title: name,
           onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
@@ -105,9 +142,11 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
               child: PFilledButton(
                 onPressed: () => showSheet(
                   context,
-                  _PaymentSheet(customer: true, partyId: custId, partyName: name),
+                  _tab == 0
+                      ? _PaymentSheet(customer: true, partyId: custId, partyName: name)
+                      : _CementCustodySheet(customerId: custId, customerName: name),
                 ),
-                child: const Text('+ سند قبض'),
+                child: Text(_tab == 0 ? '+ سند قبض' : '+ إيداع أسمنت'),
               ),
             ),
             const SizedBox(width: 8),
@@ -117,9 +156,9 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                   context,
                   _tab == 0
                       ? CreateSalesInvoiceSheet(preselectedCustomerId: widget.id)
-                      : _CementCustodySheet(customerId: custId, customerName: name),
+                      : _CementAdjustmentSheet(customerId: custId, customerName: name),
                 ),
-                child: Text(_tab == 0 ? '+ فاتورة' : '+ إيداع أسمنت'),
+                child: Text(_tab == 0 ? '+ فاتورة' : 'تسوية عهدة'),
               ),
             ),
             const SizedBox(width: 8),
@@ -137,6 +176,27 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
               const SizedBox(width: 8),
               _SumCard('الرصيد النهائي', '${money(closing)} $currency', closing > 0 ? AppColors.danger : AppColors.success),
             ]),
+            // Print & Export Bar
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                ActionChip(
+                  avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
+                  label: const Text('طباعة كشف الحساب PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openPdf('customer_soa', custId)),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
+                  label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openExcel('customer_soa', custId)),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.inventory_2_rounded, size: 17, color: AppColors.blue),
+                  label: const Text('طباعة عهدة الأسمنت PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openPdf('customer_cement_soa', custId)),
+                ),
+              ]),
+            ),
             Row(children: [
               Expanded(
                 child: ChoiceChip(
@@ -173,8 +233,11 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
+                    onTap: r['type'] == 'invoice' && intOf(r['id']) > 0
+                        ? () => _openDoc(() => ref.read(entityRepoProvider).openPdf('sales_invoice', intOf(r['id'])))
+                        : null,
                     title: Text('${r['description'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('${dateStr(r['date'])} • ${r['reference'] ?? ''}'),
+                    subtitle: Text('${dateStr(r['date'])} • ${r['reference'] ?? ''}${r['type'] == 'invoice' ? ' (اضغط للطباعة)' : ''}'),
                     trailing: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -197,27 +260,75 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                   ),
                 ),
             ] else ...[
-              if (cementMovs.isEmpty)
-                const EmptyState(icon: Icons.inventory_2_outlined, text: 'لا توجد حركات عهدة أسمنت مسجلة لهذا العميل'),
-              for (final m in cementMovs)
-                Panel(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(
-                          m.mapOf('material')?['name']?.toString() ?? 'أسمنت',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+              // Cement Custody Summary Cards (Deposits / Withdrawals / Net Balance)
+              Row(children: [
+                _SumCard('إجمالي الإيداعات', '+ ${money(cementIn)} طن', AppColors.success),
+                const SizedBox(width: 8),
+                _SumCard('إجمالي المسحوب', '- ${money(cementOut)} طن', AppColors.danger),
+                const SizedBox(width: 8),
+                _SumCard('الرصيد المتبقي', '${money(cementNet)} طن', cementNet >= 0 ? AppColors.blue : AppColors.danger),
+              ]),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Wrap(spacing: 8, children: [
+                  ChoiceChip(
+                    label: Text('الكل (${allCementMovs.length})'),
+                    selected: _cementFilter == 'all',
+                    onSelected: (_) => setState(() => _cementFilter = 'all'),
+                  ),
+                  ChoiceChip(
+                    label: Text('الإيداعات (${allCementMovs.where((m) => m['type'] == 'in').length})'),
+                    selected: _cementFilter == 'in',
+                    onSelected: (_) => setState(() => _cementFilter = 'in'),
+                  ),
+                  ChoiceChip(
+                    label: Text('المسحوبات (${allCementMovs.where((m) => m['type'] == 'out').length})'),
+                    selected: _cementFilter == 'out',
+                    onSelected: (_) => setState(() => _cementFilter = 'out'),
+                  ),
+                ]),
+              ),
+              if (filteredCement.isEmpty)
+                const EmptyState(icon: Icons.inventory_2_outlined, text: 'لا توجد حركات عهدة أسمنت مطابقة لهذا الفلتر'),
+              for (final m in filteredCement)
+                Builder(builder: (_) {
+                  final isOut = '${m['type'] ?? ''}' == 'out';
+                  final balAfter = numOf(m['balance_after']);
+                  return Panel(
+                    padding: const EdgeInsets.all(12),
+                    accent: isOut ? AppColors.danger : AppColors.success,
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Text(
+                              '${m['material_name'] ?? 'أسمنت'}',
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(width: 8),
+                            Pill(isOut ? 'سحب / خصم' : 'إيداع عهدة', isOut ? AppColors.danger : AppColors.success),
+                          ]),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${dateStr(m['movement_date'])} • ${m['notes'] ?? ''}',
+                            style: const TextStyle(fontSize: 12, color: Colors.black54),
+                          ),
+                        ]),
+                      ),
+                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Pill(
+                          '${isOut ? '-' : '+'} ${money(numOf(m['quantity']))}',
+                          isOut ? AppColors.danger : AppColors.success,
                         ),
+                        const SizedBox(height: 4),
                         Text(
-                          '${dateStr(m.data['movement_date'] ?? m.data['created_at'])} • ${m.s('notes')}',
-                          style: const TextStyle(fontSize: 12, color: Colors.black54),
+                          'الرصيد: ${money(balAfter)}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.black54),
                         ),
                       ]),
-                    ),
-                    Pill(money(m.n('quantity')), m.s('type') == 'out' ? AppColors.danger : AppColors.success),
-                  ]),
-                ),
+                    ]),
+                  );
+                }),
             ],
           ]),
         );
@@ -417,6 +528,73 @@ class _CementCustodySheetState extends ConsumerState<_CementCustodySheet> {
   }
 }
 
+class _CementAdjustmentSheet extends ConsumerStatefulWidget {
+  const _CementAdjustmentSheet({required this.customerId, required this.customerName});
+  final int customerId;
+  final String customerName;
+  @override
+  ConsumerState<_CementAdjustmentSheet> createState() => _CementAdjustmentSheetState();
+}
+
+class _CementAdjustmentSheetState extends ConsumerState<_CementAdjustmentSheet> {
+  String? _materialId;
+  String _type = 'in';
+  final _qty = TextEditingController();
+  final _reason = TextEditingController();
+  DateTime _date = DateTime.now();
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mats = ref.watch(docsProvider('materials')).valueOrNull ?? const <Doc>[];
+    return SheetForm(
+      title: 'تسوية عهدة أسمنت - ${widget.customerName}',
+      onSave: () => ref.read(entityRepoProvider).createCementAdjustment(
+            customerId: widget.customerId,
+            materialId: intOf(_materialId),
+            type: _type,
+            quantity: parseNum(_qty.text)!,
+            date: _date,
+            reason: _reason.text.trim(),
+          ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: DropdownButtonFormField<String>(
+            initialValue: _materialId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'الخامة (الأسمنت)'),
+            items: [for (final m in mats) DropdownMenuItem(value: m.id, child: Text('${m.s('name')} (${m.s('unitName')})'))],
+            onChanged: (v) => setState(() => _materialId = v),
+            validator: (v) => v == null ? 'اختر المادة' : null,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: DropdownButtonFormField<String>(
+            initialValue: _type,
+            decoration: const InputDecoration(labelText: 'نوع التسوية'),
+            items: const [
+              DropdownMenuItem(value: 'in', child: Text('إضافة لرصيد العميل (+)')),
+              DropdownMenuItem(value: 'out', child: Text('خصم من رصيد العميل (-)')),
+            ],
+            onChanged: (v) => setState(() => _type = v ?? _type),
+          ),
+        ),
+        appField(_qty, 'الكمية', number: true),
+        DateField(label: 'تاريخ التسوية', onChanged: (d) => _date = d),
+        appField(_reason, 'سبب التسوية / ملاحظات', required: false),
+      ],
+    );
+  }
+}
+
 // =====================================================================
 // Supplier Detail + Official Server SOA + Purchase Invoice Creation
 // =====================================================================
@@ -482,6 +660,37 @@ class SupplierDetailPage extends ConsumerWidget {
               const SizedBox(width: 8),
               _SumCard('الرصيد الحالي له', '${money(currentBalance)} $currency', AppColors.danger),
             ]),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                ActionChip(
+                  avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
+                  label: const Text('طباعة كشف المورد PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () async {
+                    try {
+                      await ref.read(entityRepoProvider).openPdf('supplier_soa', supId);
+                    } catch (err) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                      }
+                    }
+                  },
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
+                  label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () async {
+                    try {
+                      await ref.read(entityRepoProvider).openExcel('supplier_soa', supId);
+                    } catch (err) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                      }
+                    }
+                  },
+                ),
+              ]),
+            ),
             const SectionTitle('كشف حركات المورد'),
             if (txs.isEmpty)
               const EmptyState(icon: Icons.store_mall_directory_outlined, text: 'لا توجد حركات مسجلة لهذا المورد'),
@@ -682,10 +891,25 @@ class _TreasuryPageState extends ConsumerState<TreasuryPage> {
                           style: const TextStyle(fontSize: 12, color: Colors.black54)),
                   ]),
                 ),
-                Text(
-                  '${money(active.n('balance'))} $currency',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.blue),
-                ),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(
+                    '${money(active.n('balance'))} $currency',
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.blue),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await ref.read(entityRepoProvider).openPdf('treasury_statement', active.intId);
+                      } catch (err) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                    label: const Text('طباعة كشف الخزينة PDF', style: TextStyle(fontSize: 12)),
+                  ),
+                ]),
               ]),
             ),
             const SectionTitle('آخر حركات الخزينة المختارة'),

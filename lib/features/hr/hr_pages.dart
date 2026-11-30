@@ -10,10 +10,69 @@ import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
 
-class EmployeesPage extends StatelessWidget {
+class EmployeesPage extends ConsumerWidget {
   const EmployeesPage({super.key});
   @override
-  Widget build(BuildContext context) => EntityPage(employeeDef, canAdd: false);
+  Widget build(BuildContext context, WidgetRef ref) => EntityPage(
+        employeeDef,
+        canAdd: false,
+        onTap: (d) async {
+          try {
+            await ref.read(entityRepoProvider).openPdf('employee_statement', d.intId);
+          } catch (err) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+            }
+          }
+        },
+      );
+}
+
+class PenaltiesPage extends ConsumerWidget {
+  const PenaltiesPage({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncList = ref.watch(docsProvider('penalties'));
+    final currency = ref.watch(currencySymbolProvider);
+    return NavyScaffold(
+      title: 'الجزاءات الإدارية للموظفين',
+      onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
+      child: asyncList.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: AppColors.danger))),
+        data: (list) {
+          if (list.isEmpty) {
+            return const EmptyState(icon: Icons.gavel_outlined, text: 'لا توجد جزاءات إدارية مسجلة');
+          }
+          return Column(children: [
+            for (final p in list)
+              Panel(
+                accent: AppColors.danger,
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(p.s('employeeName'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text(
+                        [
+                          dateStr(p.data['date'] ?? p.data['created_at']),
+                          if (p.n('penalty_days') > 0) '${money(p.n('penalty_days'))} يوم',
+                          p.s('notes'),
+                        ].where((x) => x.isNotEmpty).join(' • '),
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ]),
+                  ),
+                  if (p.n('penalty') > 0)
+                    Pill('${money(p.n('penalty'))} $currency', AppColors.danger)
+                  else if (p.n('penalty_days') > 0)
+                    Pill('${money(p.n('penalty_days'))} يوم', AppColors.warning),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
 }
 
 class AdvancesPage extends StatelessWidget {
@@ -267,30 +326,90 @@ class _PayrollPageState extends ConsumerState<PayrollPage> {
             ),
           ]),
         ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Wrap(spacing: 8, runSpacing: 6, children: [
+            ActionChip(
+              avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
+              label: const Text('كشف الرواتب PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              onPressed: () async {
+                try {
+                  await ref.read(entityRepoProvider).openPdf('payroll_sheet', null, {'month_year': mkAlt});
+                } catch (err) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                  }
+                }
+              },
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.blue),
+              label: const Text('كشف الإضافي PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              onPressed: () async {
+                try {
+                  await ref.read(entityRepoProvider).openPdf('overtime_sheet', null, {'month_year': mkAlt});
+                } catch (err) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                  }
+                }
+              },
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
+              label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              onPressed: () async {
+                try {
+                  await ref.read(entityRepoProvider).openExcel('payroll_sheet', null, {'month_year': mkAlt});
+                } catch (err) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                  }
+                }
+              },
+            ),
+          ]),
+        ),
         if (payments.isEmpty)
           const EmptyState(icon: Icons.payments_outlined, text: 'لا توجد دفعات رواتب أو إضافي مسجلة لهذا الشهر'),
         for (final p in payments)
-          Panel(
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(p.s('employeeName'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () async {
+              try {
+                await ref.read(entityRepoProvider).openPdf('salary_payment', p.intId);
+              } catch (err) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
+                }
+              }
+            },
+            child: Panel(
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.s('employeeName'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(
+                      [
+                        if (p.s('accountName').isNotEmpty) p.s('accountName'),
+                        if (p.s('treasuryName').isNotEmpty) 'من: ${p.s('treasuryName')}',
+                        if (p.n('advance_deduction') > 0) 'خصم سلف: ${money(p.n('advance_deduction'))}',
+                        dateStr(p.data['payment_date'] ?? p.data['created_at']),
+                        p.s('notes'),
+                      ].where((x) => x.isNotEmpty).join(' • '),
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ]),
+                ),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(
-                    [
-                      if (p.s('accountName').isNotEmpty) p.s('accountName'),
-                      if (p.s('treasuryName').isNotEmpty) 'من: ${p.s('treasuryName')}',
-                      dateStr(p.data['payment_date'] ?? p.data['created_at']),
-                      p.s('notes'),
-                    ].where((x) => x.isNotEmpty).join(' • '),
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    '${money(amountOf(p))} $currency',
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success, fontSize: 15),
                   ),
+                  const Icon(Icons.picture_as_pdf_rounded, size: 16, color: Colors.black38),
                 ]),
-              ),
-              Text(
-                '${money(amountOf(p))} $currency',
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success, fontSize: 15),
-              ),
-            ]),
+              ]),
+            ),
           ),
       ]),
     );

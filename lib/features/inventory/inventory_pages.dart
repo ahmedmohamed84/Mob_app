@@ -9,27 +9,158 @@ import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
 
-class WarehousePage extends StatelessWidget {
+class WarehousePage extends ConsumerStatefulWidget {
   const WarehousePage({super.key});
   @override
-  Widget build(BuildContext context) => EntityPage(
-        materialDef,
-        extra: Row(children: [
-          Expanded(
-            child: PFilledButton(
-              onPressed: () => showSheet(context, const _MaterialIssueSheet()),
-              child: const Text('+ إذن صرف خامة'),
-            ),
+  ConsumerState<WarehousePage> createState() => _WarehousePageState();
+}
+
+class _WarehousePageState extends ConsumerState<WarehousePage> {
+  int _tab = 0; // 0 = Materials, 1 = Issues, 2 = Adjustments, 3 = Movements
+
+  @override
+  Widget build(BuildContext context) {
+    final mats = ref.watch(docsProvider('materials')).valueOrNull ?? const <Doc>[];
+    final issues = ref.watch(docsProvider('materialIssues')).valueOrNull ?? const <Doc>[];
+    final adjs = ref.watch(docsProvider('stockAdjustments')).valueOrNull ?? const <Doc>[];
+    final movs = ref.watch(docsProvider('stockMovements')).valueOrNull ?? const <Doc>[];
+
+    return NavyScaffold(
+      title: 'المخازن وحركة الخامات',
+      onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
+      bottom: Row(children: [
+        Expanded(
+          child: PFilledButton(
+            onPressed: () => showSheet(context, const _MaterialIssueSheet()),
+            child: const Text('+ إذن صرف خامة'),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: POutlinedButton(
-              onPressed: () => showSheet(context, const _StockAdjustmentSheet()),
-              child: const Text('تسوية جرد'),
-            ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: POutlinedButton(
+            onPressed: () => showSheet(context, const _StockAdjustmentSheet()),
+            child: const Text('تسوية جرد'),
           ),
-        ]),
-      );
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: 'إضافة خامة جديدة',
+          onPressed: () => showSheet(context, EntityForm(materialDef)),
+          icon: const Icon(Icons.add_box_rounded),
+        ),
+      ]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 42,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final e in [
+              (0, 'أرصدة الخامات (${mats.length})'),
+              (1, 'أذون الصرف (${issues.length})'),
+              (2, 'تسويات الجرد (${adjs.length})'),
+              (3, 'سجل الحركات (${movs.length})'),
+            ])
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ChoiceChip(
+                  label: Text(e.$2),
+                  selected: _tab == e.$1,
+                  onSelected: (_) => setState(() => _tab = e.$1),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        if (_tab == 0) ...[
+          if (mats.isEmpty) const EmptyState(icon: Icons.inventory_2_outlined, text: 'لا توجد خامات معرفة حالياً'),
+          for (final m in mats)
+            Panel(
+              accent: (m.n('minQty') > 0 && m.n('stockQty') <= m.n('minQty')) ? AppColors.danger : AppColors.blue,
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(materialDef.titleOf(m.data), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(materialDef.subtitleOf(m.data), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  ]),
+                ),
+                Pill(
+                  materialDef.trailingOf(m.data, ''),
+                  (m.n('minQty') > 0 && m.n('stockQty') <= m.n('minQty')) ? AppColors.danger : AppColors.success,
+                ),
+              ]),
+            ),
+        ] else if (_tab == 1) ...[
+          if (issues.isEmpty) const EmptyState(icon: Icons.outbox_outlined, text: 'لا توجد أذون صرف خامات مسجلة'),
+          for (final i in issues)
+            Panel(
+              accent: AppColors.warning,
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(i.s('materialName').isNotEmpty ? i.s('materialName') : 'صرف #${i.id}',
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(
+                      [
+                        dateStr(i.data['issue_date'] ?? i.data['created_at']),
+                        i.s('recipient_name'),
+                        i.s('purpose'),
+                      ].where((x) => x.isNotEmpty).join(' • '),
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ]),
+                ),
+                Pill('- ${money(i.n('quantity'))}', AppColors.warning),
+              ]),
+            ),
+        ] else if (_tab == 2) ...[
+          if (adjs.isEmpty) const EmptyState(icon: Icons.tune_outlined, text: 'لا توجد تسويات جرد مسجلة'),
+          for (final a in adjs)
+            Builder(builder: (_) {
+              final isAdd = a.s('type') == 'addition' || a.s('type') == 'in';
+              return Panel(
+                accent: isAdd ? AppColors.success : AppColors.danger,
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(a.s('materialName').isNotEmpty ? a.s('materialName') : 'تسوية #${a.id}',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(
+                        [dateStr(a.data['adjustment_date'] ?? a.data['created_at']), a.s('notes')]
+                            .where((x) => x.isNotEmpty)
+                            .join(' • '),
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ]),
+                  ),
+                  Pill('${isAdd ? '+' : '-'} ${money(a.n('quantity'))}', isAdd ? AppColors.success : AppColors.danger),
+                ]),
+              );
+            }),
+        ] else ...[
+          if (movs.isEmpty) const EmptyState(icon: Icons.swap_vert_rounded, text: 'لا توجد حركات مخزنية مسجلة'),
+          for (final mv in movs)
+            Builder(builder: (_) {
+              final isIn = mv.s('type') == 'in' || mv.s('type') == 'addition';
+              return Panel(
+                accent: isIn ? AppColors.success : AppColors.danger,
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(mv.s('materialName').isNotEmpty ? mv.s('materialName') : 'حركة #${mv.id}',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(
+                        [dateStr(mv.data['created_at']), mv.s('notes')].where((x) => x.isNotEmpty).join(' • '),
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ]),
+                  ),
+                  Pill('${isIn ? '+' : '-'} ${money(mv.n('quantity'))}', isIn ? AppColors.success : AppColors.danger),
+                ]),
+              );
+            }),
+        ],
+      ]),
+    );
+  }
 }
 
 class _MaterialIssueSheet extends ConsumerStatefulWidget {
@@ -170,7 +301,7 @@ class EquipmentPage extends ConsumerStatefulWidget {
 
 class _EquipmentPageState extends ConsumerState<EquipmentPage> {
   int _tab = 0;
-  static const _tabs = ['الشاحنات', 'المضخات', 'المعدات', 'السائقون', 'الوقود', 'الصيانة'];
+  static const _tabs = ['الشاحنات', 'المضخات', 'المعدات', 'السائقون', 'الوقود', 'الصيانة', 'دفعات الشاحنات'];
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +312,7 @@ class _EquipmentPageState extends ConsumerState<EquipmentPage> {
     final drivers = ref.watch(docsProvider('drivers')).valueOrNull ?? const <Doc>[];
     final fuel = ref.watch(docsProvider('fuel')).valueOrNull ?? const <Doc>[];
     final maint = ref.watch(docsProvider('maintenance')).valueOrNull ?? const <Doc>[];
+    final truckPayments = ref.watch(docsProvider('truckPayments')).valueOrNull ?? const <Doc>[];
 
     return NavyScaffold(
       title: 'الأسطول والوقود والصيانة',
@@ -301,7 +433,7 @@ class _EquipmentPageState extends ConsumerState<EquipmentPage> {
                     style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.warning)),
               ]),
             ),
-        ] else ...[
+        ] else if (_tab == 5) ...[
           if (maint.isEmpty) const EmptyState(icon: Icons.build_outlined, text: 'لا توجد سجلات صيانة'),
           for (final m in maint)
             Panel(
@@ -314,6 +446,30 @@ class _EquipmentPageState extends ConsumerState<EquipmentPage> {
                 ),
                 Text('${money(m.n('costVal'))} $currency',
                     style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.danger)),
+              ]),
+            ),
+        ] else ...[
+          if (truckPayments.isEmpty) const EmptyState(icon: Icons.payments_outlined, text: 'لا توجد دفعات شاحنات مسجلة'),
+          for (final tp in truckPayments)
+            Panel(
+              accent: AppColors.blue,
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      tp.mapOf('truck')?['truck_number']?.toString() ?? 'دفعة شاحنة #${tp.id}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      [dateStr(tp.data['payment_date'] ?? tp.data['created_at']), tp.s('notes')]
+                          .where((x) => x.isNotEmpty)
+                          .join(' • '),
+                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ]),
+                ),
+                Text('${money(tp.n('amount'))} $currency',
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.blue)),
               ]),
             ),
         ],

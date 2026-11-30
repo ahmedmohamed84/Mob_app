@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
+import 'in_app_pdf_viewer.dart';
 
 /// Monthly Financial Summary Report powered directly by `GET /api/v1/reports/financial-summary`.
 class FinanceReportPage extends ConsumerStatefulWidget {
@@ -116,38 +117,68 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
               Panel(
                 accent: AppColors.blue,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('طباعة وتصدير التقارير الرسمية (PDF / Excel)', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                  const Text('معاينة وطباعة التقارير الرسمية داخل التطبيق', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
                   const SizedBox(height: 10),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     ActionChip(
                       avatar: const Icon(Icons.picture_as_pdf_rounded, size: 18, color: AppColors.danger),
-                      label: const Text('ميزان المراجعة PDF'),
-                      onPressed: () => _openReport(context, ref, 'trial_balance', {'from_date': from, 'to_date': to}),
+                      label: const Text('ميزان المراجعة'),
+                      onPressed: () => showReportOptionsAndOpen(
+                        context,
+                        ref,
+                        title: 'ميزان المراجعة',
+                        type: 'trial_balance',
+                        defaultFromDate: from,
+                        defaultToDate: to,
+                      ),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.local_shipping_rounded, size: 18, color: AppColors.blue),
-                      label: const Text('تقرير رحلات السائقين PDF'),
-                      onPressed: () => _openReport(context, ref, 'driver_trips', {'from_date': from, 'to_date': to}),
+                      label: const Text('تقرير رحلات السائقين'),
+                      onPressed: () => showReportOptionsAndOpen(
+                        context,
+                        ref,
+                        title: 'تقرير رحلات السائقين',
+                        type: 'driver_trips',
+                        showDriverPicker: true,
+                        defaultFromDate: from,
+                        defaultToDate: to,
+                      ),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.inventory_2_rounded, size: 18, color: AppColors.warning),
-                      label: const Text('عهدة الأسمنت العام PDF'),
-                      onPressed: () => _openReport(context, ref, 'general_cement_soa', {'from_date': from, 'to_date': to}),
+                      label: const Text('عهدة الأسمنت العام'),
+                      onPressed: () => showReportOptionsAndOpen(
+                        context,
+                        ref,
+                        title: 'كشف عهدة الأسمنت العام',
+                        type: 'general_cement_soa',
+                        showMaterialPicker: true,
+                        defaultFromDate: from,
+                        defaultToDate: to,
+                      ),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.point_of_sale_rounded, size: 18, color: AppColors.success),
-                      label: const Text('ملخص المبيعات PDF'),
-                      onPressed: () => _openReport(context, ref, 'sales_summary_report', {'from_date': from, 'to_date': to}),
+                      label: const Text('ملخص المبيعات'),
+                      onPressed: () => showReportOptionsAndOpen(
+                        context,
+                        ref,
+                        title: 'تقرير ملخص المبيعات',
+                        type: 'sales_summary_report',
+                        defaultFromDate: from,
+                        defaultToDate: to,
+                      ),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.apartment_rounded, size: 18, color: AppColors.navy),
-                      label: const Text('أرصدة العملاء PDF'),
-                      onPressed: () => _openReport(context, ref, 'customers_list', null),
+                      label: const Text('أرصدة العملاء'),
+                      onPressed: () => openInAppPdf(context, ref, title: 'قائمة أرصدة العملاء', type: 'customers_list'),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.store_rounded, size: 18, color: AppColors.navy),
-                      label: const Text('أرصدة الموردين PDF'),
-                      onPressed: () => _openReport(context, ref, 'suppliers_list', null),
+                      label: const Text('أرصدة الموردين'),
+                      onPressed: () => openInAppPdf(context, ref, title: 'قائمة أرصدة الموردين', type: 'suppliers_list'),
                     ),
                   ]),
                 ]),
@@ -157,15 +188,5 @@ class _FinanceReportPageState extends ConsumerState<FinanceReportPage> {
         ),
       ]),
     );
-  }
-
-  Future<void> _openReport(BuildContext context, WidgetRef ref, String type, Map<String, dynamic>? query) async {
-    try {
-      await ref.read(entityRepoProvider).openPdf(type, null, query);
-    } catch (err) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-      }
-    }
   }
 }

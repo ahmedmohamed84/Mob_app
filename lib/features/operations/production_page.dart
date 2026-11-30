@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
+import '../reports/in_app_pdf_viewer.dart';
 
 class ProductionPage extends ConsumerStatefulWidget {
   const ProductionPage({super.key});
@@ -155,17 +156,15 @@ class _TicketsTab extends ConsumerWidget {
                       ),
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       TextButton.icon(
-                        onPressed: () async {
-                          try {
-                            await ref.read(entityRepoProvider).openPdf('ticket', t.intId);
-                          } catch (err) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                            }
-                          }
-                        },
+                        onPressed: () => openInAppPdf(
+                          context,
+                          ref,
+                          title: 'تذكرة إنتاج ${t.s('ticket_number')}',
+                          type: 'ticket',
+                          id: t.intId,
+                        ),
                         icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                        label: const Text('عرض PDF'),
+                        label: const Text('عرض وطباعة PDF'),
                       ),
                     ]),
                   ]),
@@ -235,17 +234,15 @@ class _SalesInvoicesTab extends ConsumerWidget {
                     ),
                     Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                       TextButton.icon(
-                        onPressed: () async {
-                          try {
-                            await ref.read(entityRepoProvider).openPdf('sales_invoice', inv.intId);
-                          } catch (err) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                            }
-                          }
-                        },
+                        onPressed: () => openInAppPdf(
+                          context,
+                          ref,
+                          title: 'فاتورة مبيعات ${inv.s('invoice_number')}',
+                          type: 'sales_invoice',
+                          id: inv.intId,
+                        ),
                         icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                        label: const Text('طباعة / مشاركة PDF'),
+                        label: const Text('معاينة وطباعة PDF'),
                       ),
                     ]),
                   ]),

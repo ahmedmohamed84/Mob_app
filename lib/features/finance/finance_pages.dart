@@ -10,6 +10,7 @@ import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
 import '../operations/production_page.dart';
+import '../reports/in_app_pdf_viewer.dart';
 
 const _methods = [
   ('cash', 'نقدي'),
@@ -66,16 +67,6 @@ class CustomerDetailPage extends ConsumerStatefulWidget {
 class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
   int _tab = 0; // 0 = SOA Ledger, 1 = Cement Custody
   String _cementFilter = 'all'; // 'all' | 'in' | 'out'
-
-  Future<void> _openDoc(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (err) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -176,24 +167,33 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
               const SizedBox(width: 8),
               _SumCard('الرصيد النهائي', '${money(closing)} $currency', closing > 0 ? AppColors.danger : AppColors.success),
             ]),
-            // Print & Export Bar
+            // Print & Export Bar (In-App Viewer with Date Range & Options!)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Wrap(spacing: 8, runSpacing: 6, children: [
                 ActionChip(
                   avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
-                  label: const Text('طباعة كشف الحساب PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openPdf('customer_soa', custId)),
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
-                  label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openExcel('customer_soa', custId)),
+                  label: const Text('طباعة كشف الحساب (خيارات وفترة)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => showReportOptionsAndOpen(
+                    context,
+                    ref,
+                    title: 'كشف حساب العميل - $name',
+                    type: 'customer_soa',
+                    id: custId,
+                    supportsExcel: true,
+                  ),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.inventory_2_rounded, size: 17, color: AppColors.blue),
-                  label: const Text('طباعة عهدة الأسمنت PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  onPressed: () => _openDoc(() => ref.read(entityRepoProvider).openPdf('customer_cement_soa', custId)),
+                  label: const Text('طباعة عهدة الأسمنت (خيارات وفترة)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => showReportOptionsAndOpen(
+                    context,
+                    ref,
+                    title: 'كشف عهدة الأسمنت - $name',
+                    type: 'customer_cement_soa',
+                    id: custId,
+                    showMaterialPicker: true,
+                  ),
                 ),
               ]),
             ),
@@ -234,7 +234,13 @@ class _CustomerDetailPageState extends ConsumerState<CustomerDetailPage> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     onTap: r['type'] == 'invoice' && intOf(r['id']) > 0
-                        ? () => _openDoc(() => ref.read(entityRepoProvider).openPdf('sales_invoice', intOf(r['id'])))
+                        ? () => openInAppPdf(
+                              context,
+                              ref,
+                              title: 'فاتورة مبيعات ${r['reference'] ?? ''}',
+                              type: 'sales_invoice',
+                              id: intOf(r['id']),
+                            )
                         : null,
                     title: Text('${r['description'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text('${dateStr(r['date'])} • ${r['reference'] ?? ''}${r['type'] == 'invoice' ? ' (اضغط للطباعة)' : ''}'),
@@ -665,29 +671,15 @@ class SupplierDetailPage extends ConsumerWidget {
               child: Wrap(spacing: 8, runSpacing: 6, children: [
                 ActionChip(
                   avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
-                  label: const Text('طباعة كشف المورد PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  onPressed: () async {
-                    try {
-                      await ref.read(entityRepoProvider).openPdf('supplier_soa', supId);
-                    } catch (err) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                      }
-                    }
-                  },
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
-                  label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  onPressed: () async {
-                    try {
-                      await ref.read(entityRepoProvider).openExcel('supplier_soa', supId);
-                    } catch (err) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                      }
-                    }
-                  },
+                  label: const Text('طباعة وتصدير كشف المورد (خيارات وفترة)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  onPressed: () => showReportOptionsAndOpen(
+                    context,
+                    ref,
+                    title: 'كشف حساب المورد - $name',
+                    type: 'supplier_soa',
+                    id: supId,
+                    supportsExcel: true,
+                  ),
                 ),
               ]),
             ),
@@ -897,15 +889,13 @@ class _TreasuryPageState extends ConsumerState<TreasuryPage> {
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.blue),
                   ),
                   TextButton.icon(
-                    onPressed: () async {
-                      try {
-                        await ref.read(entityRepoProvider).openPdf('treasury_statement', active.intId);
-                      } catch (err) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                        }
-                      }
-                    },
+                    onPressed: () => showReportOptionsAndOpen(
+                      context,
+                      ref,
+                      title: 'كشف حركات خزينة - ${active.s('name')}',
+                      type: 'treasury_statement',
+                      id: active.intId,
+                    ),
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
                     label: const Text('طباعة كشف الخزينة PDF', style: TextStyle(fontSize: 12)),
                   ),

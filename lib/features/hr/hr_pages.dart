@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
+import '../reports/in_app_pdf_viewer.dart';
 
 class EmployeesPage extends ConsumerWidget {
   const EmployeesPage({super.key});
@@ -16,15 +17,13 @@ class EmployeesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => EntityPage(
         employeeDef,
         canAdd: false,
-        onTap: (d) async {
-          try {
-            await ref.read(entityRepoProvider).openPdf('employee_statement', d.intId);
-          } catch (err) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-            }
-          }
-        },
+        onTap: (d) => showReportOptionsAndOpen(
+          context,
+          ref,
+          title: 'كشف حساب وسلف - ${d.s('name')}',
+          type: 'employee_statement',
+          id: d.intId,
+        ),
       );
 }
 
@@ -332,41 +331,35 @@ class _PayrollPageState extends ConsumerState<PayrollPage> {
             ActionChip(
               avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.danger),
               label: const Text('كشف الرواتب PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              onPressed: () async {
-                try {
-                  await ref.read(entityRepoProvider).openPdf('payroll_sheet', null, {'month_year': mkAlt});
-                } catch (err) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                  }
-                }
-              },
+              onPressed: () => openInAppPdf(
+                context,
+                ref,
+                title: 'كشف الرواتب لشهر $mkAlt',
+                type: 'payroll_sheet',
+                query: {'month_year': mkAlt},
+              ),
             ),
             ActionChip(
               avatar: const Icon(Icons.picture_as_pdf_rounded, size: 17, color: AppColors.blue),
               label: const Text('كشف الإضافي PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              onPressed: () async {
-                try {
-                  await ref.read(entityRepoProvider).openPdf('overtime_sheet', null, {'month_year': mkAlt});
-                } catch (err) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                  }
-                }
-              },
+              onPressed: () => openInAppPdf(
+                context,
+                ref,
+                title: 'كشف الإضافي لشهر $mkAlt',
+                type: 'overtime_sheet',
+                query: {'month_year': mkAlt},
+              ),
             ),
             ActionChip(
               avatar: const Icon(Icons.table_view_rounded, size: 17, color: AppColors.success),
               label: const Text('تصدير Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              onPressed: () async {
-                try {
-                  await ref.read(entityRepoProvider).openExcel('payroll_sheet', null, {'month_year': mkAlt});
-                } catch (err) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                  }
-                }
-              },
+              onPressed: () => downloadInAppExcel(
+                context,
+                ref,
+                title: 'كشف الرواتب $mkAlt',
+                type: 'payroll_sheet',
+                query: {'month_year': mkAlt},
+              ),
             ),
           ]),
         ),
@@ -375,15 +368,13 @@ class _PayrollPageState extends ConsumerState<PayrollPage> {
         for (final p in payments)
           InkWell(
             borderRadius: BorderRadius.circular(16),
-            onTap: () async {
-              try {
-                await ref.read(entityRepoProvider).openPdf('salary_payment', p.intId);
-              } catch (err) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-                }
-              }
-            },
+            onTap: () => openInAppPdf(
+              context,
+              ref,
+              title: 'مفردات راتب - ${p.s('employeeName')}',
+              type: 'salary_payment',
+              id: p.intId,
+            ),
             child: Panel(
               child: Row(children: [
                 Expanded(

@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/util/fmt.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../auth/data/auth_repository.dart';
+import '../reports/in_app_pdf_viewer.dart';
 
 Future<String?> _pickStatus(BuildContext context, String title, Map<String, String> options, String current) =>
     showDialog<String>(
@@ -67,15 +68,13 @@ class QuotationsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => EntityPage(
         quotationDef,
-        onTap: (d) async {
-          try {
-            await ref.read(entityRepoProvider).openPdf('quotation', d.intId);
-          } catch (err) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err')));
-            }
-          }
-        },
+        onTap: (d) => openInAppPdf(
+          context,
+          ref,
+          title: 'عرض سعر ${d.s('quotation_number')}',
+          type: 'quotation',
+          id: d.intId,
+        ),
       );
 }
 

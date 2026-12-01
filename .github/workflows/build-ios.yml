@@ -18,14 +18,16 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Clean & Get dependencies
+        run: |
+          flutter clean
+          flutter pub get
 
       - name: Replace default com.example Bundle ID
         run: |
           sed -i '' 's/com\.example\./com.mobapp./g' ios/Runner.xcodeproj/project.pbxproj
 
-      - name: Prepare iOS build config & Pods
+      - name: Build Flutter iOS release assets
         run: flutter build ios --release --no-codesign --config-only
 
       - name: Build & Archive iOS without codesign
@@ -36,6 +38,7 @@ jobs:
             -sdk iphoneos \
             -archivePath build/ios/archive/Runner.xcarchive \
             archive \
+            FLUTTER_BUILD_MODE=release \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO

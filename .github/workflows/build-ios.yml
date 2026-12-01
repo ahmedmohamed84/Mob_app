@@ -21,8 +21,12 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build iOS without codesign
-        run: flutter build ios --release --no-codesign
+     - name: Build iOS without codesign
+    run: |
+      flutter build ios --release --no-codesign \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGNING_ALLOWED=NO
 
       - name: Package into .ipa
         run: |

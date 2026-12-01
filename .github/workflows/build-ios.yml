@@ -25,9 +25,11 @@ jobs:
         run: |
           sed -i '' 's/com\.example\./com.mobapp./g' ios/Runner.xcodeproj/project.pbxproj
 
-      - name: Build iOS without codesign
+      - name: Prepare iOS build config & Pods
+        run: flutter build ios --release --no-codesign --config-only
+
+      - name: Build & Archive iOS without codesign
         run: |
-          flutter build ios --release --no-codesign
           xcodebuild -workspace ios/Runner.xcworkspace \
             -scheme Runner \
             -configuration Release \

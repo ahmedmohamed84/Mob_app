@@ -31,15 +31,20 @@ class PenaltiesPage extends ConsumerWidget {
   const PenaltiesPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asyncList = ref.watch(docsProvider('penalties'));
+    final state = ref.watch(paginatedDocsProvider('penalties'));
     final currency = ref.watch(currencySymbolProvider);
     return NavyScaffold(
       title: 'الجزاءات الإدارية للموظفين',
       onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
-      child: asyncList.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: AppColors.danger))),
-        data: (list) {
+      child: Builder(
+        builder: (_) {
+          if (state.isLoading && state.items.isEmpty) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (state.error != null && state.items.isEmpty) {
+            return Center(child: Text(state.error!, style: const TextStyle(color: AppColors.danger)));
+          }
+          final list = state.items;
           if (list.isEmpty) {
             return const EmptyState(icon: Icons.gavel_outlined, text: 'لا توجد جزاءات إدارية مسجلة');
           }
@@ -67,6 +72,16 @@ class PenaltiesPage extends ConsumerWidget {
                     Pill('${money(p.n('penalty_days'))} يوم', AppColors.warning),
                 ]),
               ),
+            PaginationFooter(
+              loadedCount: list.length,
+              totalCount: state.total,
+              currentPage: state.currentPage,
+              lastPage: state.lastPage,
+              hasMore: state.hasMore,
+              isLoadingMore: state.isLoadingMore,
+              errorMore: state.errorMore,
+              onLoadMore: () => ref.read(paginatedDocsProvider('penalties').notifier).loadMore(),
+            ),
           ]);
         },
       ),

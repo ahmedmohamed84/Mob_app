@@ -844,7 +844,7 @@ class _TreasuryPageState extends ConsumerState<TreasuryPage> {
           _selectedTreasuryId ??= treasuries.first.intId;
           final active = treasuries.where((t) => t.intId == _selectedTreasuryId).firstOrNull ?? treasuries.first;
           final totalAll = treasuries.fold<double>(0, (s, t) => s + t.n('balance'));
-          final txsAsync = ref.watch(treasuryTransactionsProvider(active.intId));
+          final txsState = ref.watch(paginatedTreasuryTxProvider(active.intId));
 
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Panel(
@@ -903,13 +903,18 @@ class _TreasuryPageState extends ConsumerState<TreasuryPage> {
               ]),
             ),
             const SectionTitle('آخر حركات الخزينة المختارة'),
-            txsAsync.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (e, _) => Text('$e', style: const TextStyle(color: AppColors.danger)),
-              data: (txs) {
+            Builder(
+              builder: (_) {
+                if (txsState.isLoading && txsState.items.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (txsState.error != null && txsState.items.isEmpty) {
+                  return Text(txsState.error!, style: const TextStyle(color: AppColors.danger));
+                }
+                final txs = txsState.items;
                 if (txs.isEmpty) {
                   return const EmptyState(icon: Icons.receipt_long_outlined, text: 'لا توجد حركات في هذه الخزينة');
                 }
@@ -939,6 +944,16 @@ class _TreasuryPageState extends ConsumerState<TreasuryPage> {
                         ),
                       );
                     }),
+                  PaginationFooter(
+                    loadedCount: txs.length,
+                    totalCount: txsState.total,
+                    currentPage: txsState.currentPage,
+                    lastPage: txsState.lastPage,
+                    hasMore: txsState.hasMore,
+                    isLoadingMore: txsState.isLoadingMore,
+                    errorMore: txsState.errorMore,
+                    onLoadMore: () => ref.read(paginatedTreasuryTxProvider(active.intId).notifier).loadMore(),
+                  ),
                 ]);
               },
             ),

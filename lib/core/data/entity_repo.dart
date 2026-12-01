@@ -251,27 +251,52 @@ class EntityRepo {
   }
 
   Future<List<Doc>> fetchCollection(String collection, {Map<String, dynamic>? query}) async {
+    final res = await fetchCollectionPage(collection, page: 1, query: query);
+    return res.items;
+  }
+
+  Future<PaginatedDocs> fetchCollectionPage(
+    String collection, {
+    int page = 1,
+    String? search,
+    Map<String, dynamic>? query,
+  }) async {
     if (collection == 'recommendations') {
-      return _readLocalRecommendations();
+      final list = _readLocalRecommendations();
+      return PaginatedDocs(items: list, currentPage: 1, lastPage: 1, total: list.length);
     }
 
     final path = _endpointOf[collection];
-    if (path == null) return const [];
-
-    if (_nonPaginatedCollections.contains(collection)) {
-      final list = await _api.getDataList(path, query: query);
-      if (collection == 'expenseCategories' && list.isEmpty) {
-        // Fallback to /lookups if expense-categories returned empty
-        final lookups = _ref.read(lookupsProvider).valueOrNull;
-        if (lookups != null && lookups.expenseCategories.isNotEmpty) {
-          return [for (final item in lookups.expenseCategories) normalizeDoc(collection, item)];
-        }
-      }
-      return [for (final item in list) normalizeDoc(collection, item)];
+    if (path == null) {
+      return const PaginatedDocs(items: [], currentPage: 1, lastPage: 1, total: 0);
     }
 
-    final page = await _api.getPaginated(path, query: query);
-    return [for (final item in page.items) normalizeDoc(collection, item)];
+    final q = <String, dynamic>{
+      ...?query,
+      if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+    };
+
+    if (_nonPaginatedCollections.contains(collection)) {
+      final list = await _api.getDataList(path, query: q.isEmpty ? null : q);
+      if (collection == 'expenseCategories' && list.isEmpty) {
+        final lookups = _ref.read(lookupsProvider).valueOrNull;
+        if (lookups != null && lookups.expenseCategories.isNotEmpty) {
+          final docs = [for (final item in lookups.expenseCategories) normalizeDoc(collection, item)];
+          return PaginatedDocs(items: docs, currentPage: 1, lastPage: 1, total: docs.length);
+        }
+      }
+      final docs = [for (final item in list) normalizeDoc(collection, item)];
+      return PaginatedDocs(items: docs, currentPage: 1, lastPage: 1, total: docs.length);
+    }
+
+    final res = await _api.getPaginated(path, query: {'page': page, ...q});
+    final docs = [for (final item in res.items) normalizeDoc(collection, item)];
+    return PaginatedDocs(
+      items: docs,
+      currentPage: res.currentPage,
+      lastPage: res.lastPage,
+      total: res.total,
+    );
   }
 
   Future<void> add(String collection, Map<String, dynamic> formValues) async {
@@ -798,4 +823,254 @@ final financialSummaryProvider = FutureProvider.family<Map<String, dynamic>, (St
     '/reports/financial-summary',
     query: {'from': range.$1, 'to': range.$2},
   );
+});
+
+class PaginatedDocs {
+  const PaginatedDocs({
+    required this.items,
+    required this.currentPage,
+    required this.lastPage,
+    required this.total,
+  });
+
+  final List<Doc> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+}
+
+class PaginatedDocsState {
+  const PaginatedDocsState({
+    this.items = const [],
+    this.currentPage = 0,
+    this.lastPage = 1,
+    this.total = 0,
+    this.search = '',
+    this.isLoading = true,
+    this.isLoadingMore = false,
+    this.error,
+    this.errorMore,
+  });
+
+  final List<Doc> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+  final String search;
+  final bool isLoading;
+  final bool isLoadingMore;
+  final String? error;
+  final String? errorMore;
+
+  bool get hasMore => currentPage < lastPage;
+
+  PaginatedDocsState copyWith({
+    List<Doc>? items,
+    int? currentPage,
+    int? lastPage,
+    int? total,
+    String? search,
+    bool? isLoading,
+    bool? isLoadingMore,
+    String? error,
+    String? errorMore,
+    bool clearError = false,
+    bool clearErrorMore = false,
+  }) =>
+      PaginatedDocsState(
+        items: items ?? this.items,
+        currentPage: currentPage ?? this.currentPage,
+        lastPage: lastPage ?? this.lastPage,
+        total: total ?? this.total,
+        search: search ?? this.search,
+        isLoading: isLoading ?? this.isLoading,
+        isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+        error: clearError ? null : (error ?? this.error),
+        errorMore: clearErrorMore ? null : (errorMore ?? this.errorMore),
+      );
+}
+
+class PaginatedDocsNotifier extends StateNotifier<PaginatedDocsState> {
+  PaginatedDocsNotifier(this._repo, this.collection, {required bool isLoggedIn})
+      : super(PaginatedDocsState(isLoading: isLoggedIn)) {
+    if (isLoggedIn) {
+      loadFirstPage();
+    } else {
+      state = const PaginatedDocsState(isLoading: false);
+    }
+  }
+
+  final EntityRepo _repo;
+  final String collection;
+  int _reqSeq = 0;
+
+  Future<void> loadFirstPage({String? search}) async {
+    final nextSearch = search ?? state.search;
+    final seq = ++_reqSeq;
+    state = state.copyWith(
+      search: nextSearch,
+      isLoading: true,
+      isLoadingMore: false,
+      clearError: true,
+      clearErrorMore: true,
+    );
+    try {
+      final res = await _repo.fetchCollectionPage(collection, page: 1, search: nextSearch);
+      if (!mounted || seq != _reqSeq) return;
+      state = PaginatedDocsState(
+        items: res.items,
+        currentPage: res.currentPage,
+        lastPage: res.lastPage,
+        total: res.total,
+        search: nextSearch,
+        isLoading: false,
+        isLoadingMore: false,
+      );
+    } catch (e) {
+      if (!mounted || seq != _reqSeq) return;
+      state = state.copyWith(isLoading: false, error: '$e');
+    }
+  }
+
+  Future<void> setSearch(String q) async {
+    final trimmed = q.trim();
+    if (trimmed == state.search && !state.isLoading && state.error == null) return;
+    await loadFirstPage(search: trimmed);
+  }
+
+  Future<void> loadMore() async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    final seq = _reqSeq;
+    final nextPage = state.currentPage + 1;
+    state = state.copyWith(isLoadingMore: true, clearErrorMore: true);
+    try {
+      final res = await _repo.fetchCollectionPage(collection, page: nextPage, search: state.search);
+      if (!mounted || seq != _reqSeq) return;
+      final existingIds = {for (final d in state.items) d.id};
+      final merged = <Doc>[
+        ...state.items,
+        for (final d in res.items)
+          if (d.id.isEmpty || !existingIds.contains(d.id)) d,
+      ];
+      state = state.copyWith(
+        items: merged,
+        currentPage: res.currentPage,
+        lastPage: res.lastPage,
+        total: res.total,
+        isLoadingMore: false,
+      );
+    } catch (e) {
+      if (!mounted || seq != _reqSeq) return;
+      state = state.copyWith(isLoadingMore: false, errorMore: '$e');
+    }
+  }
+}
+
+final paginatedDocsProvider =
+    StateNotifierProvider.family.autoDispose<PaginatedDocsNotifier, PaginatedDocsState, String>((ref, collection) {
+  final user = ref.watch(currentUserProvider);
+  ref.watch(dataRefreshTickProvider);
+  final repo = ref.watch(entityRepoProvider);
+  return PaginatedDocsNotifier(repo, collection, isLoggedIn: user != null);
+});
+
+class PaginatedTreasuryTxState {
+  const PaginatedTreasuryTxState({
+    this.items = const [],
+    this.currentPage = 0,
+    this.lastPage = 1,
+    this.total = 0,
+    this.isLoading = true,
+    this.isLoadingMore = false,
+    this.error,
+    this.errorMore,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+  final bool isLoading;
+  final bool isLoadingMore;
+  final String? error;
+  final String? errorMore;
+
+  bool get hasMore => currentPage < lastPage;
+}
+
+class PaginatedTreasuryTxNotifier extends StateNotifier<PaginatedTreasuryTxState> {
+  PaginatedTreasuryTxNotifier(this._api, this.treasuryId) : super(const PaginatedTreasuryTxState()) {
+    loadFirstPage();
+  }
+
+  final ApiClient _api;
+  final int treasuryId;
+
+  Future<void> loadFirstPage() async {
+    state = const PaginatedTreasuryTxState(isLoading: true);
+    try {
+      final res = await _api.getPaginated('/treasuries/$treasuryId/transactions', query: const {'page': 1});
+      if (!mounted) return;
+      state = PaginatedTreasuryTxState(
+        items: res.items,
+        currentPage: res.currentPage,
+        lastPage: res.lastPage,
+        total: res.total,
+        isLoading: false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state = PaginatedTreasuryTxState(isLoading: false, error: '$e');
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    state = PaginatedTreasuryTxState(
+      items: state.items,
+      currentPage: state.currentPage,
+      lastPage: state.lastPage,
+      total: state.total,
+      isLoading: false,
+      isLoadingMore: true,
+    );
+    try {
+      final res = await _api.getPaginated(
+        '/treasuries/$treasuryId/transactions',
+        query: {'page': state.currentPage + 1},
+      );
+      if (!mounted) return;
+      final existingIds = {for (final x in state.items) '${x['id'] ?? ''}'};
+      final merged = <Map<String, dynamic>>[
+        ...state.items,
+        for (final x in res.items)
+          if ('${x['id'] ?? ''}'.isEmpty || !existingIds.contains('${x['id']}')) x,
+      ];
+      state = PaginatedTreasuryTxState(
+        items: merged,
+        currentPage: res.currentPage,
+        lastPage: res.lastPage,
+        total: res.total,
+        isLoading: false,
+        isLoadingMore: false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state = PaginatedTreasuryTxState(
+        items: state.items,
+        currentPage: state.currentPage,
+        lastPage: state.lastPage,
+        total: state.total,
+        isLoading: false,
+        isLoadingMore: false,
+        errorMore: '$e',
+      );
+    }
+  }
+}
+
+final paginatedTreasuryTxProvider =
+    StateNotifierProvider.family.autoDispose<PaginatedTreasuryTxNotifier, PaginatedTreasuryTxState, int>((ref, treasuryId) {
+  ref.watch(dataRefreshTickProvider);
+  return PaginatedTreasuryTxNotifier(ref.watch(apiClientProvider), treasuryId);
 });

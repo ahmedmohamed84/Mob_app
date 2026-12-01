@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,11 +37,28 @@ class EntityPage extends ConsumerStatefulWidget {
 class _EntityPageState extends ConsumerState<EntityPage> {
   String _q = '';
   int _t = 0;
+  Timer? _searchDebounce;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String v) {
+    final trimmed = v.trim();
+    setState(() => _q = trimmed);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      ref.read(paginatedDocsProvider(widget.def.collection).notifier).setSearch(trimmed);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final def = widget.def;
-    final docs = ref.watch(docsProvider(def.collection));
+    final pageState = ref.watch(paginatedDocsProvider(def.collection));
     final currency = ref.watch(currencySymbolProvider);
     final tabs = widget.tabs;
     final showAdd = widget.canAdd && (def.fields.isNotEmpty || widget.customAddSheet != null);
@@ -54,7 +73,7 @@ class _EntityPageState extends ConsumerState<EntityPage> {
         Row(children: [
           Expanded(
             child: TextField(
-              onChanged: (v) => setState(() => _q = v.trim()),
+              onChanged: _onSearchChanged,
               decoration: InputDecoration(
                 hintText: 'ابحث في ${def.title}...',
                 prefixIcon: const Icon(Icons.search),
@@ -110,28 +129,35 @@ class _EntityPageState extends ConsumerState<EntityPage> {
           ),
         const SizedBox(height: 12),
         Expanded(
-          child: docs.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 42),
-                  const SizedBox(height: 8),
-                  Text('$e', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.danger)),
-                  const SizedBox(height: 12),
-                  POutlinedButton(
-                    onPressed: () => ref.read(entityRepoProvider).refreshAll(),
-                    child: const Text('إعادة المحاولة'),
+          child: Builder(
+            builder: (_) {
+              if (pageState.isLoading && pageState.items.isEmpty) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (pageState.error != null && pageState.items.isEmpty) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 42),
+                      const SizedBox(height: 8),
+                      Text(pageState.error!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.danger)),
+                      const SizedBox(height: 12),
+                      POutlinedButton(
+                        onPressed: () => ref.read(paginatedDocsProvider(def.collection).notifier).loadFirstPage(),
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ]),
                   ),
-                ]),
-              ),
-            ),
-            data: (list) {
+                );
+              }
               final ql = _q.toLowerCase();
-              final f = list
+              final f = pageState.items
                   .where((d) => tabs == null || tabs[_t].$2(d))
-                  .where((d) => ql.isEmpty || '${def.titleOf(d.data)} ${def.subtitleOf(d.data)}'.toLowerCase().contains(ql))
+                  .where((d) =>
+                      ql.isEmpty ||
+                      pageState.search.isNotEmpty ||
+                      '${def.titleOf(d.data)} ${def.subtitleOf(d.data)}'.toLowerCase().contains(ql))
                   .toList();
               if (f.isEmpty) {
                 return EmptyState(
@@ -145,8 +171,20 @@ class _EntityPageState extends ConsumerState<EntityPage> {
                 onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  itemCount: f.length,
+                  itemCount: f.length + 1,
                   itemBuilder: (_, i) {
+                    if (i == f.length) {
+                      return PaginationFooter(
+                        loadedCount: pageState.items.length,
+                        totalCount: pageState.total,
+                        currentPage: pageState.currentPage,
+                        lastPage: pageState.lastPage,
+                        hasMore: pageState.hasMore,
+                        isLoadingMore: pageState.isLoadingMore,
+                        errorMore: pageState.errorMore,
+                        onLoadMore: () => ref.read(paginatedDocsProvider(def.collection).notifier).loadMore(),
+                      );
+                    }
                     final d = f[i];
                     final sub = def.subtitleOf(d.data);
                     final tr = def.trailingOf?.call(d.data, currency);

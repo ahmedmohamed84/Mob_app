@@ -95,85 +95,98 @@ class _TicketsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ticketsAsync = ref.watch(docsProvider('tickets'));
+    final state = ref.watch(paginatedDocsProvider('tickets'));
     final currency = ref.watch(currencySymbolProvider);
 
-    return ticketsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: AppColors.danger))),
-      data: (list) {
-        if (list.isEmpty) {
-          return const EmptyState(icon: Icons.receipt_long_outlined, text: 'لا توجد تذاكر إنتاج مسجلة بعد');
-        }
-        return RefreshIndicator(
-          onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final t = list[i];
-              final isPump = t.s('casting_method') == 'pump';
-              return Appear(
-                index: i,
-                child: Panel(
-                  accent: AppColors.blue,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(
-                        child: Text(
-                          t.s('ticket_number').isNotEmpty ? t.s('ticket_number') : 'بون #${t.id}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy),
-                        ),
-                      ),
-                      Pill('${money(t.n('quantity_m3'))} م³', AppColors.success),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${t.s('customerName')}${t.s('siteLocation').isEmpty ? '' : ' • ${t.s('siteLocation')}'}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+    if (state.isLoading && state.items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (state.error != null && state.items.isEmpty) {
+      return Center(child: Text(state.error!, style: const TextStyle(color: AppColors.danger)));
+    }
+    final list = state.items;
+    if (list.isEmpty) {
+      return const EmptyState(icon: Icons.receipt_long_outlined, text: 'لا توجد تذاكر إنتاج مسجلة بعد');
+    }
+    return RefreshIndicator(
+      onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        itemCount: list.length + 1,
+        itemBuilder: (_, i) {
+          if (i == list.length) {
+            return PaginationFooter(
+              loadedCount: list.length,
+              totalCount: state.total,
+              currentPage: state.currentPage,
+              lastPage: state.lastPage,
+              hasMore: state.hasMore,
+              isLoadingMore: state.isLoadingMore,
+              errorMore: state.errorMore,
+              onLoadMore: () => ref.read(paginatedDocsProvider('tickets').notifier).loadMore(),
+            );
+          }
+          final t = list[i];
+          final isPump = t.s('casting_method') == 'pump';
+          return Appear(
+            index: i,
+            child: Panel(
+              accent: AppColors.blue,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      t.s('ticket_number').isNotEmpty ? t.s('ticket_number') : 'بون #${t.id}',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy),
                     ),
-                    Text(
-                      [
-                        t.s('mixName'),
-                        t.s('pump_name').isNotEmpty ? t.s('pump_name') : (isPump ? 'مضخة' : 'مزراب'),
-                        dateStr(t.data['ticket_date']),
-                      ].where((e) => e.isNotEmpty).join(' • '),
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                    if (t.s('truckNo').isNotEmpty || t.s('driverName').isNotEmpty)
-                      Text(
-                        [
-                          if (t.s('truckNo').isNotEmpty) 'شاحنة: ${t.s('truckNo')}',
-                          if (t.s('driverName').isNotEmpty) 'سائق: ${t.s('driverName')}',
-                        ].join(' • '),
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
-                      ),
-                    if (t.n('price_per_m3') > 0)
-                      Text(
-                        'سعر المتر: ${money(t.n('price_per_m3'))} $currency',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.blue),
-                      ),
-                    Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                      TextButton.icon(
-                        onPressed: () => openInAppPdf(
-                          context,
-                          ref,
-                          title: 'تذكرة إنتاج ${t.s('ticket_number')}',
-                          type: 'ticket',
-                          id: t.intId,
-                        ),
-                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                        label: const Text('عرض وطباعة PDF'),
-                      ),
-                    ]),
-                  ]),
+                  ),
+                  Pill('${money(t.n('quantity_m3'))} م³', AppColors.success),
+                ]),
+                const SizedBox(height: 4),
+                Text(
+                  '${t.s('customerName')}${t.s('siteLocation').isEmpty ? '' : ' • ${t.s('siteLocation')}'}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-              );
-            },
-          ),
-        );
-      },
+                Text(
+                  [
+                    t.s('mixName'),
+                    t.s('pump_name').isNotEmpty ? t.s('pump_name') : (isPump ? 'مضخة' : 'مزراب'),
+                    dateStr(t.data['ticket_date']),
+                  ].where((e) => e.isNotEmpty).join(' • '),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                if (t.s('truckNo').isNotEmpty || t.s('driverName').isNotEmpty)
+                  Text(
+                    [
+                      if (t.s('truckNo').isNotEmpty) 'شاحنة: ${t.s('truckNo')}',
+                      if (t.s('driverName').isNotEmpty) 'سائق: ${t.s('driverName')}',
+                    ].join(' • '),
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                if (t.n('price_per_m3') > 0)
+                  Text(
+                    'سعر المتر: ${money(t.n('price_per_m3'))} $currency',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.blue),
+                  ),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton.icon(
+                    onPressed: () => openInAppPdf(
+                      context,
+                      ref,
+                      title: 'تذكرة إنتاج ${t.s('ticket_number')}',
+                      type: 'ticket',
+                      id: t.intId,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                    label: const Text('عرض وطباعة PDF'),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -184,74 +197,87 @@ class _SalesInvoicesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final invAsync = ref.watch(docsProvider('salesInvoices'));
+    final state = ref.watch(paginatedDocsProvider('salesInvoices'));
     final currency = ref.watch(currencySymbolProvider);
 
-    return invAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: AppColors.danger))),
-      data: (list) {
-        if (list.isEmpty) {
-          return const EmptyState(icon: Icons.point_of_sale_rounded, text: 'لا توجد فواتير مبيعات مسجلة بعد');
-        }
-        return RefreshIndicator(
-          onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final inv = list[i];
-              final cur = inv.s('currencySymbol').isNotEmpty ? inv.s('currencySymbol') : currency;
-              final custCement = inv.data['use_customer_cement'] == true || inv.data['use_customer_cement'] == 1;
-              return Appear(
-                index: i,
-                child: Panel(
-                  accent: AppColors.success,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(
-                        child: Text(
-                          inv.s('invoice_number').isNotEmpty ? inv.s('invoice_number') : 'فاتورة #${inv.id}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy),
-                        ),
-                      ),
-                      Text(
-                        '${money(inv.n('total_amount'))} $cur',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.success),
-                      ),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text(inv.s('customerName'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(
-                      [
-                        '${money(inv.n('quantity_m3'))} م³',
-                        inv.s('casting_method') == 'pump' ? 'صب بمضخة' : 'صب مزراب',
-                        if (custCement) 'أسمنت عميل',
-                        dateStr(inv.data['invoice_date']),
-                      ].join(' • '),
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+    if (state.isLoading && state.items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (state.error != null && state.items.isEmpty) {
+      return Center(child: Text(state.error!, style: const TextStyle(color: AppColors.danger)));
+    }
+    final list = state.items;
+    if (list.isEmpty) {
+      return const EmptyState(icon: Icons.point_of_sale_rounded, text: 'لا توجد فواتير مبيعات مسجلة بعد');
+    }
+    return RefreshIndicator(
+      onRefresh: () async => ref.read(entityRepoProvider).refreshAll(),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        itemCount: list.length + 1,
+        itemBuilder: (_, i) {
+          if (i == list.length) {
+            return PaginationFooter(
+              loadedCount: list.length,
+              totalCount: state.total,
+              currentPage: state.currentPage,
+              lastPage: state.lastPage,
+              hasMore: state.hasMore,
+              isLoadingMore: state.isLoadingMore,
+              errorMore: state.errorMore,
+              onLoadMore: () => ref.read(paginatedDocsProvider('salesInvoices').notifier).loadMore(),
+            );
+          }
+          final inv = list[i];
+          final cur = inv.s('currencySymbol').isNotEmpty ? inv.s('currencySymbol') : currency;
+          final custCement = inv.data['use_customer_cement'] == true || inv.data['use_customer_cement'] == 1;
+          return Appear(
+            index: i,
+            child: Panel(
+              accent: AppColors.success,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      inv.s('invoice_number').isNotEmpty ? inv.s('invoice_number') : 'فاتورة #${inv.id}',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.navy),
                     ),
-                    Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                      TextButton.icon(
-                        onPressed: () => openInAppPdf(
-                          context,
-                          ref,
-                          title: 'فاتورة مبيعات ${inv.s('invoice_number')}',
-                          type: 'sales_invoice',
-                          id: inv.intId,
-                        ),
-                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                        label: const Text('معاينة وطباعة PDF'),
-                      ),
-                    ]),
-                  ]),
+                  ),
+                  Text(
+                    '${money(inv.n('total_amount'))} $cur',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.success),
+                  ),
+                ]),
+                const SizedBox(height: 4),
+                Text(inv.s('customerName'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  [
+                    '${money(inv.n('quantity_m3'))} م³',
+                    inv.s('casting_method') == 'pump' ? 'صب بمضخة' : 'صب مزراب',
+                    if (custCement) 'أسمنت عميل',
+                    dateStr(inv.data['invoice_date']),
+                  ].join(' • '),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
-              );
-            },
-          ),
-        );
-      },
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton.icon(
+                    onPressed: () => openInAppPdf(
+                      context,
+                      ref,
+                      title: 'فاتورة مبيعات ${inv.s('invoice_number')}',
+                      type: 'sales_invoice',
+                      id: inv.intId,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                    label: const Text('معاينة وطباعة PDF'),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        },
+      ),
     );
   }
 }

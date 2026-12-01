@@ -620,3 +620,79 @@ class AuthShell extends StatelessWidget {
         ]),
       );
 }
+
+class PaginationFooter extends StatelessWidget {
+  const PaginationFooter({
+    super.key,
+    required this.loadedCount,
+    required this.totalCount,
+    required this.currentPage,
+    required this.lastPage,
+    required this.hasMore,
+    required this.isLoadingMore,
+    required this.onLoadMore,
+    this.errorMore,
+  });
+
+  final int loadedCount;
+  final int totalCount;
+  final int currentPage;
+  final int lastPage;
+  final bool hasMore;
+  final bool isLoadingMore;
+  final VoidCallback onLoadMore;
+  final String? errorMore;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loadedCount == 0 && !hasMore) return const SizedBox.shrink();
+
+    final displayTotal = totalCount > loadedCount ? totalCount : loadedCount;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 20),
+      child: Column(
+        children: [
+          Text(
+            hasMore
+                ? 'عرض $loadedCount من أصل $displayTotal سجل  •  صفحة $currentPage من $lastPage'
+                : 'تم عرض جميع السجلات ($displayTotal)',
+            style: const TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center,
+          ),
+          if (errorMore != null && errorMore!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              errorMore!,
+              style: const TextStyle(fontSize: 12, color: AppColors.danger),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (hasMore) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: 220,
+              child: POutlinedButton(
+                onPressed: isLoadingMore ? null : onLoadMore,
+                child: isLoadingMore
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.expand_more_rounded, size: 20),
+                          SizedBox(width: 6),
+                          Text('تحميل المزيد'),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

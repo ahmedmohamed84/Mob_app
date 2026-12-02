@@ -413,6 +413,28 @@ class _CreateTicketSheetState extends ConsumerState<CreateTicketSheet> {
   }
 }
 
+class _InvoiceItemDraft {
+  _InvoiceItemDraft({String desc = 'توريد خرسانة جاهزة'})
+      : desc = TextEditingController(text: desc),
+        qty = TextEditingController(),
+        price = TextEditingController();
+
+  String? mixId;
+  final TextEditingController desc;
+  final TextEditingController qty;
+  final TextEditingController price;
+
+  double get qtyNum => parseNum(qty.text) ?? 0;
+  double get priceNum => parseNum(price.text) ?? 0;
+  double get lineTotal => qtyNum * priceNum;
+
+  void dispose() {
+    desc.dispose();
+    qty.dispose();
+    price.dispose();
+  }
+}
+
 class CreateSalesInvoiceSheet extends ConsumerStatefulWidget {
   const CreateSalesInvoiceSheet({super.key, this.preselectedCustomerId});
   final String? preselectedCustomerId;
@@ -423,20 +445,20 @@ class CreateSalesInvoiceSheet extends ConsumerStatefulWidget {
 
 class _CreateSalesInvoiceSheetState extends ConsumerState<CreateSalesInvoiceSheet> {
   late String? _customerId = widget.preselectedCustomerId;
-  String? _mixId;
   String _casting = 'pump';
   bool _useCustomerCement = false;
   DateTime _date = DateTime.now();
-  final _desc = TextEditingController(text: 'توريد خرسانة جاهزة');
-  final _qty = TextEditingController();
-  final _price = TextEditingController();
+  final List<_InvoiceItemDraft> _items = [_InvoiceItemDraft()];
   final _pumpPrice = TextEditingController(text: '0');
   final _discount = TextEditingController(text: '0');
   final _notes = TextEditingController();
 
   @override
   void dispose() {
-    for (final c in [_desc, _qty, _price, _pumpPrice, _discount, _notes]) {
+    for (final it in _items) {
+      it.dispose();
+    }
+    for (final c in [_pumpPrice, _discount, _notes]) {
       c.dispose();
     }
     super.dispose();
@@ -448,17 +470,34 @@ class _CreateSalesInvoiceSheetState extends ConsumerState<CreateSalesInvoiceShee
     final mixes = ref.watch(docsProvider('mixDesigns')).valueOrNull ?? const <Doc>[];
     final currency = ref.watch(currencySymbolProvider);
 
-    final q = parseNum(_qty.text) ?? 0;
-    final p = parseNum(_price.text) ?? 0;
+    final totalQty = _items.fold<double>(0, (s, it) => s + it.qtyNum);
+    final itemsSubtotal = _items.fold<double>(0, (s, it) => s + it.lineTotal);
     final pumpP = _casting == 'pump' ? (parseNum(_pumpPrice.text) ?? 0) : 0.0;
     final disc = parseNum(_discount.text) ?? 0;
-    final previewTotal = ((q * p) + (q * pumpP) - disc).clamp(0, double.infinity);
+    final previewTotal = (itemsSubtotal + (totalQty * pumpP) - disc).clamp(0, double.infinity);
 
     return SheetForm(
       title: 'إنشاء فاتورة مبيعات',
       button: 'اعتماد وحفظ الفاتورة',
       onSave: () {
-        final mix = mixes.where((m) => m.id == _mixId).firstOrNull;
+        final payloadItems = <Map<String, dynamic>>[];
+        for (final it in _items) {
+          final q = it.qtyNum;
+          final p = it.priceNum;
+          if (q <= 0) continue;
+          final mix = mixes.where((m) => m.id == it.mixId).firstOrNull;
+          payloadItems.add({
+            if (it.mixId != null) 'mix_design_id': intOf(it.mixId),
+            if (mix != null && mix.s('effort_content').isNotEmpty) 'effort_content': mix.s('effort_content'),
+            if (mix != null && mix.s('cement_content').isNotEmpty) 'cement_content': mix.s('cement_content'),
+            'description': it.desc.text.trim().isEmpty ? (mix?.s('name') ?? 'خرسانة جاهزة') : it.desc.text.trim(),
+            'quantity': q,
+            'unit_price': p,
+          });
+        }
+        if (payloadItems.isEmpty) {
+          throw Exception('يرجى إدخال بند واحد على الأقل بكمية أكبر من صفر');
+        }
         return ref.read(entityRepoProvider).createSalesInvoice(
               customerId: intOf(_customerId),
               date: _date,
@@ -467,16 +506,7 @@ class _CreateSalesInvoiceSheetState extends ConsumerState<CreateSalesInvoiceShee
               discountAmount: disc,
               useCustomerCement: _useCustomerCement,
               notes: _notes.text.trim(),
-              items: [
-                {
-                  if (_mixId != null) 'mix_design_id': intOf(_mixId),
-                  if (mix != null && mix.s('effort_content').isNotEmpty) 'effort_content': mix.s('effort_content'),
-                  if (mix != null && mix.s('cement_content').isNotEmpty) 'cement_content': mix.s('cement_content'),
-                  'description': _desc.text.trim().isEmpty ? (mix?.s('name') ?? 'خرسانة جاهزة') : _desc.text.trim(),
-                  'quantity': q,
-                  'unit_price': p,
-                },
-              ],
+              items: payloadItems,
             );
       },
       children: [
@@ -491,30 +521,87 @@ class _CreateSalesInvoiceSheetState extends ConsumerState<CreateSalesInvoiceShee
             validator: (v) => v == null ? 'اختر العميل' : null,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: DropdownButtonFormField<String>(
-            initialValue: mixes.any((m) => m.id == _mixId) ? _mixId : null,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'الخلطة الخرسانية (اختياري)'),
-            items: [for (final m in mixes) DropdownMenuItem(value: m.id, child: Text(m.s('name')))],
-            onChanged: (v) {
-              setState(() {
-                _mixId = v;
-                final picked = mixes.where((m) => m.id == v).firstOrNull;
-                if (picked != null) {
-                  _desc.text = picked.s('name');
-                  if (picked.n('base_price_per_m3') > 0 && _price.text.isEmpty) {
-                    _price.text = '${picked.n('base_price_per_m3')}';
-                  }
-                }
-              });
-            },
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(
+            'بنود الخرسانة (${_items.length})',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.navy),
           ),
-        ),
-        appField(_desc, 'البيان / الصنف'),
-        Focus(onFocusChange: (_) => setState(() {}), child: appField(_qty, 'الكمية (م³)', number: true)),
-        Focus(onFocusChange: (_) => setState(() {}), child: appField(_price, 'سعر المتر ($currency)', number: true)),
+          TextButton.icon(
+            onPressed: () => setState(() => _items.add(_InvoiceItemDraft(desc: ''))),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: const Text('إضافة بند آخر'),
+          ),
+        ]),
+        for (var i = 0; i < _items.length; i++)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text(
+                  'بند #${i + 1}',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.blue),
+                ),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (_items[i].lineTotal > 0)
+                    Text(
+                      '${money(_items[i].lineTotal)} $currency',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: AppColors.success),
+                    ),
+                  if (_items.length > 1)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'حذف البند',
+                      onPressed: () => setState(() => _items.removeAt(i).dispose()),
+                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger, size: 18),
+                    ),
+                ]),
+              ]),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: DropdownButtonFormField<String>(
+                  initialValue: mixes.any((m) => m.id == _items[i].mixId) ? _items[i].mixId : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'الخلطة الخرسانية (اختياري)', isDense: true),
+                  items: [for (final m in mixes) DropdownMenuItem(value: m.id, child: Text(m.s('name')))],
+                  onChanged: (v) {
+                    setState(() {
+                      _items[i].mixId = v;
+                      final picked = mixes.where((m) => m.id == v).firstOrNull;
+                      if (picked != null) {
+                        _items[i].desc.text = picked.s('name');
+                        if (picked.n('base_price_per_m3') > 0 && _items[i].price.text.isEmpty) {
+                          _items[i].price.text = '${picked.n('base_price_per_m3')}';
+                        }
+                      }
+                    });
+                  },
+                ),
+              ),
+              appField(_items[i].desc, 'البيان / الصنف'),
+              Row(children: [
+                Expanded(
+                  child: Focus(
+                    onFocusChange: (_) => setState(() {}),
+                    child: appField(_items[i].qty, 'الكمية (م³)', number: true),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Focus(
+                    onFocusChange: (_) => setState(() {}),
+                    child: appField(_items[i].price, 'سعر المتر ($currency)', number: true),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: DropdownButtonFormField<String>(
@@ -549,7 +636,13 @@ class _CreateSalesInvoiceSheetState extends ConsumerState<CreateSalesInvoiceShee
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(color: AppColors.greenTint, borderRadius: BorderRadius.circular(12)),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('إجمالي الفاتورة:', style: TextStyle(fontWeight: FontWeight.w800)),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('إجمالي الفاتورة:', style: TextStyle(fontWeight: FontWeight.w800)),
+              Text(
+                'إجمالي الكمية: ${money(totalQty)} م³ (${_items.length} بند)',
+                style: const TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.w600),
+              ),
+            ]),
             Text(
               '${money(previewTotal)} $currency',
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: AppColors.success),

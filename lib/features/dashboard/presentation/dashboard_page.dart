@@ -312,12 +312,23 @@ class DashboardPage extends ConsumerWidget {
   }
 }
 
-Widget _grid(List<Widget> kids) => GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.42,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      children: kids,
+Widget _grid(List<Widget> kids) => LayoutBuilder(
+      builder: (_, constraints) {
+        final w = constraints.maxWidth;
+        final cols = w >= 1000
+            ? (kids.length >= 4 ? 4 : kids.length)
+            : (w >= 640 ? (kids.length >= 3 ? 3 : kids.length) : 2);
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: kids.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols.clamp(1, 4),
+            mainAxisExtent: 106,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+          ),
+          itemBuilder: (_, i) => kids[i],
+        );
+      },
     );

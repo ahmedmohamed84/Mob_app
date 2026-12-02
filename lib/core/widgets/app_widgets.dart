@@ -173,6 +173,7 @@ class NavyScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canPop = Navigator.of(context).canPop();
+    final showBack = canPop || tab == null;
     Widget content = scroll
         ? SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -189,26 +190,33 @@ class NavyScaffold extends ConsumerWidget {
       backgroundColor: AppColors.navy,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: IconButton(
-          tooltip: 'تحديث البيانات',
-          icon: const Icon(Icons.refresh_rounded, size: 22),
-          onPressed: () {
-            if (onRefresh != null) {
-              onRefresh!();
-            } else {
-              ref.read(dataRefreshTickProvider.notifier).update((v) => v + 1);
-            }
-          },
-        ),
+        leading: showBack
+            ? IconButton(
+                tooltip: 'رجوع',
+                icon: const Icon(Icons.arrow_back_rounded, size: 24),
+                onPressed: () {
+                  if (canPop) {
+                    context.pop();
+                  } else {
+                    context.go('/dashboard');
+                  }
+                },
+              )
+            : null,
         title: Text(title),
         actions: [
           ...?actions,
-          if (canPop)
-            IconButton(
-              tooltip: 'رجوع',
-              icon: const Icon(Icons.chevron_left, size: 30),
-              onPressed: () => context.pop(),
-            ),
+          IconButton(
+            tooltip: 'تحديث البيانات',
+            icon: const Icon(Icons.refresh_rounded, size: 22),
+            onPressed: () {
+              if (onRefresh != null) {
+                onRefresh!();
+              } else {
+                ref.read(dataRefreshTickProvider.notifier).update((v) => v + 1);
+              }
+            },
+          ),
         ],
       ),
       bottomNavigationBar: tab == null ? null : AppBottomNav(current: tab!),
@@ -478,30 +486,30 @@ class KpiTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(16)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(14)),
             child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Icon(icon, color: color, size: 24),
+                    Icon(icon, color: color, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
                         child: Text(label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink))),
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: AppColors.ink))),
                   ]),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: AlignmentDirectional.centerStart,
                     child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(value, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.ink)),
-                      const SizedBox(width: 6),
+                      Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                      const SizedBox(width: 5),
                       Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(unit, style: const TextStyle(fontSize: 12, color: Colors.black54))),
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(unit, style: const TextStyle(fontSize: 11.5, color: Colors.black54))),
                     ]),
                   ),
                   Text(sub ?? ' ', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.black54)),

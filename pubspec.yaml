@@ -1,7 +1,7 @@
 name: aerqon_erp
 description: AERQON Ready-Mix Concrete ERP Mobile Client (Connected to REST API v1)
 publish_to: 'none'
-version: 1.0.4+5
+version: 1.0.6+7
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
